@@ -495,3 +495,42 @@ Do not scale identifiers, raw category labels, one-hot indicator columns, or bin
 ### 48. How does feature scaling affect distance-based algorithms?
 
 Distance-based methods such as k-nearest neighbors and many clustering algorithms compare feature distances directly. A feature measured in large units (such as square feet) can dominate a smaller-range count (such as bathrooms) unless features are scaled. Scaling gives input dimensions more comparable influence, though the choice of scaler and treatment of outliers still affect the resulting neighborhoods.
+
+## Section G — Transformation & Distribution
+
+### 49. Analyze skewness of price before and after log transformation.
+
+Housing prices are commonly right-skewed: many listings are relatively affordable, with fewer very expensive homes forming a long upper tail. Compare numeric skewness before and after applying `log1p`, which is defined for zero and positive values. Since this dataset's prices are positive, `log(price)` is also valid; `log1p` is a safe general choice. A smaller absolute skew after transformation indicates a more symmetric distribution, but does not prove the data is normally distributed.
+
+```python
+price = data["price"].dropna()
+price_log = np.log1p(price)
+print("Price skewness:", price.skew())
+print("log1p(price) skewness:", price_log.skew())
+```
+
+### 50. Why is log transformation suitable for housing prices?
+
+Prices are positive and often span a wide range with a long right tail. A logarithm compresses large values more than small ones, which can reduce skew and the influence of extreme prices. For some models it can make relationships more nearly linear and errors more evenly spread. It changes the scale from additive price differences to relative differences, so interpret coefficients accordingly and transform predictions back with `expm1` when using `log1p(price)` as the target. A log transform does not automatically remove outliers or guarantee normal residuals.
+
+```python
+data["log_price"] = np.log1p(data["price"].clip(lower=0))
+# If a model predicts log_price, return predictions to lakh rupees with:
+# predicted_price = np.expm1(predicted_log_price)
+```
+
+### 51. Identify multimodal distributions in `price_per_sqft`.
+
+Inspect a histogram/KDE and consider whether multiple peaks persist under reasonable bin widths or bandwidths. Multiple peaks can reflect different location markets, property types, or segments rather than data errors. The plot is exploratory; confirm candidate modes using subgroup plots (for example, by location or area type) and avoid assuming a single Gaussian distribution.
+
+```python
+import matplotlib.pyplot as plt
+
+values = data["price_per_sqft"].replace([np.inf, -np.inf], np.nan).dropna()
+ax = values.plot(kind="hist", bins=60, density=True, alpha=0.35, figsize=(9, 4))
+values.plot(kind="kde", ax=ax, linewidth=2)
+ax.set_title("Distribution of price per square foot")
+ax.set_xlabel("Price per square foot (rupees)")
+plt.tight_layout()
+plt.show()
+```

@@ -34,7 +34,7 @@ Open `data_cleaning.ipynb` and run the cells from top to bottom. The notebook re
 |---|---|
 | `Bengaluru_House_Data.csv` | Source dataset of Bengaluru property listings. This is the input used by the notebook. |
 | `data_cleaning.ipynb` | Main exploratory and cleaning notebook. It examines the data, handles missing values and duplicates, cleans location and area fields, engineers features such as price per square foot, and includes a regression-model comparison. |
-| `assignment_answers.ipynb` | Jupyter notebook with the 48 assignment answers, explanations, and runnable solution cells. |
+| `assignment_answers.ipynb` | Jupyter notebook with the 51 assignment answers, explanations, and runnable solution cells. |
 | `data_cleaning_answers.md` | Plain Markdown version of the question-by-question answers, including code examples. Convenient to read without launching Jupyter. |
 | `data_cleaning_backup.ipynb` | Backup copy of the original cleaning notebook. Use it for reference if comparing notebook changes. |
 | `data_cleaning.pdf` | PDF export of the data-cleaning material for reading or printing. |
@@ -52,7 +52,7 @@ The main notebook follows this general sequence:
 5. Create price-per-square-foot features and apply basic outlier filters.
 6. Encode locations and compare regression models using a train/test split.
 
-The written answers explain the reasoning behind these choices and include safer patterns for validation, missingness indicators, data conversion, outlier treatment, categorical encoding, and feature scaling. Some cleaning thresholds are heuristics; review the resulting records and assumptions before using the data for a real pricing decision.
+The written answers explain the reasoning behind these choices and include safer patterns for validation, missingness indicators, data conversion, outlier treatment, categorical encoding, feature scaling, and distribution analysis. Some cleaning thresholds are heuristics; review the resulting records and assumptions before using the data for a real pricing decision.
 
 ## Data notes
 
