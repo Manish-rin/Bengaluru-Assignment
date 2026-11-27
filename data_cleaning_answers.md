@@ -305,3 +305,193 @@ data["location_model"] = data["location"].where(~data["location"].isin(rare_loca
 - Make missingness flags before imputation and fit all learned preprocessing (imputers, rare-category cutoffs, encoders) on the training split only.
 - The notebook's current parser uses exact unit strings and can fail on unsupported text; the parser above returns `NaN` for malformed input so those rows can be reviewed explicitly.
 - Treat physical plausibility checks as review flags unless the data definition makes the rule certain.
+
+
+## Section E — Outlier Detection & Treatment
+
+The examples below assume `data` has been cleaned through the feature-engineering steps and contains numeric `price_per_sqft`, `total_sqft`, and `bedroom_count` columns. Outlier thresholds are review rules; check results against domain knowledge before removing records.
+
+### 30. Identify outliers in `price_per_sqft` using the IQR method.
+
+The IQR is the 75th percentile minus the 25th percentile. Values below Q1 − 1.5×IQR or above Q3 + 1.5×IQR are flagged as potential outliers. This common screening rule can flag valid luxury or low-cost properties too.
+
+```python
+q1 = data["price_per_sqft"].quantile(0.25)
+q3 = data["price_per_sqft"].quantile(0.75)
+iqr = q3 - q1
+lower_iqr = q1 - 1.5 * iqr
+upper_iqr = q3 + 1.5 * iqr
+price_ppsf_outliers = data.loc[
+    ~data["price_per_sqft"].between(lower_iqr, upper_iqr)
+]
+```
+
+### 31. Remove properties where `total_sqft / bedrooms < 300`.
+
+Treat this as a conservative plausibility filter and only apply it when bedroom count is positive and area is valid. It excludes studio/RK or missing bedroom-count records from this particular ratio rule; consider handling them separately.
+
+```python
+area_per_bedroom = data["total_sqft"] / data["bedroom_count"].where(data["bedroom_count"].gt(0))
+data_area_filtered = data.loc[area_per_bedroom.ge(300)].copy()
+```
+
+### 32. Visualize outliers using box plots.
+
+A box plot shows the median, quartiles, and potential points beyond the whiskers. A log scale is useful when price per square foot is strongly right-skewed; keep the original values for calculations.
+
+```python
+import matplotlib.pyplot as plt
+
+ax = data.boxplot(column="price_per_sqft", figsize=(8, 4))
+ax.set_title("Price per square foot: potential outliers")
+ax.set_ylabel("Rupees per square foot")
+plt.tight_layout()
+plt.show()
+```
+
+### 33. Explain the impact of outliers on machine-learning models.
+
+Outliers can pull mean-based summaries and least-squares regression toward extreme observations, distort feature scales, and increase prediction error for typical listings. Tree-based models are often less sensitive to feature scaling but can still learn splits from erroneous extremes. Genuine high-end homes may be important signal, so investigate them and compare robust, transformed, capped, and unfiltered approaches using validation data.
+
+### 34. Identify properties where `total_sqft` is unrealistically low for the bedroom count.
+
+Use area per bedroom as a screening signal. The 300 sq ft threshold is a practical rule of thumb for this assignment, not a universal housing standard; inspect flagged records before deciding to exclude them.
+
+```python
+low_area_per_bedroom = data.loc[
+    data["bedroom_count"].gt(0)
+    & (data["total_sqft"] / data["bedroom_count"] < 300)
+]
+```
+
+### 35. Define domain rules to validate real-estate data.
+
+Useful validation rules include positive finite price and area; positive bedroom counts where applicable; nonnegative integer bathroom and balcony counts; recognized area units; valid size labels; and reasonable area-per-bedroom and price-per-square-foot ranges for the relevant locality. These rules should produce review flags first. Set hard bounds only after confirming they fit the local market and the source's definitions.
+
+### 36. Remove logically impossible property listings.
+
+Remove records only when a definite validity rule fails (for example, nonpositive price or area, or an unparseable required target). Keep heuristic anomalies as review flags unless confirmed erroneous. This example removes invalid essential values and leaves the threshold-based area rule separately inspectable.
+
+```python
+valid_listing = (
+    data["price"].gt(0)
+    & data["total_sqft"].gt(0)
+    & np.isfinite(data["price"])
+    & np.isfinite(data["total_sqft"])
+)
+data_valid = data.loc[valid_listing].copy()
+```
+
+### 37. How would you cap extreme values instead of deleting them?
+
+Winsorization caps values at chosen quantiles, retaining each row while limiting the influence of extremes. Choose bounds from training data only, and compare with robust models and unmodified values.
+
+```python
+lower_cap, upper_cap = data["price_per_sqft"].quantile([0.01, 0.99])
+data["price_per_sqft_capped"] = data["price_per_sqft"].clip(lower_cap, upper_cap)
+```
+
+### 38. Apply winsorization to `price_per_sqft`.
+
+The code above applies 1st/99th percentile capping. The quantiles are illustrative choices; tune them with training data and validation performance. Keep the uncapped feature for traceability.
+
+## Section F — Encoding & Scaling
+
+### 39. Encode the location column using label encoding.
+
+Label encoding maps each category to an integer. It is useful when a tool requires integer category codes, but the numbers create a false order and distance between locations for many models. Fit the encoder on training data and handle unseen test categories explicitly.
+
+```python
+from sklearn.preprocessing import LabelEncoder
+
+location_encoder = LabelEncoder()
+data["location_label"] = location_encoder.fit_transform(
+    data["location"].fillna("UNKNOWN").astype(str)
+)
+```
+
+For model evaluation, fit `location_encoder` on training rows only; this simple demonstration fits on all rows and must not be used as an evaluation pipeline.
+
+### 40. Apply one-hot encoding to the location column.
+
+One-hot encoding creates a binary indicator for each location, avoiding an artificial numeric order. `OneHotEncoder(handle_unknown="ignore")` is convenient in a scikit-learn pipeline because it learns categories from training data and handles new locations.
+
+```python
+from sklearn.preprocessing import OneHotEncoder
+
+location_ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+location_matrix = location_ohe.fit_transform(data[["location"]].fillna("UNKNOWN"))
+```
+
+### 41. Compare frequency encoding vs one-hot encoding for location.
+
+One-hot encoding keeps each neighborhood distinct but can create many sparse columns when there are many locations. Frequency encoding replaces each name with its occurrence count or proportion, which is compact but merges the representation of locations with equal frequency and carries no direct price meaning. Learn either mapping on training data only and map unseen categories to a fallback value.
+
+```python
+location_frequency = data["location"].value_counts(normalize=True)
+data["location_frequency"] = data["location"].map(location_frequency).fillna(0)
+```
+
+### 42. Implement target encoding and explain data leakage risks.
+
+Target encoding replaces a location with a smoothed training-set mean price. Computing it on the full dataset leaks each validation row's target into its feature, inflating validation scores. Use out-of-fold encodings for training rows and a mapping learned from each training fold for validation/test rows; a library encoder or carefully built pipeline is safer.
+
+```python
+# Demonstration of the mapping on training data only (not out-of-fold training encoding).
+train = data_train.copy()  # define this after splitting data into train and validation sets
+global_mean = train["price"].mean()
+stats = train.groupby("location")["price"].agg(["mean", "count"])
+smoothing = 20
+smoothed_mean = (stats["count"] * stats["mean"] + smoothing * global_mean) / (stats["count"] + smoothing)
+train["location_target_mean"] = train["location"].map(smoothed_mean).fillna(global_mean)
+validation["location_target_mean"] = validation["location"].map(smoothed_mean).fillna(global_mean)
+```
+
+The variables `data_train` and `validation` must come from a split made before calculating the target statistics. For training features, use out-of-fold target means rather than the direct in-sample mapping shown above.
+
+### 43. How do you prevent the dummy-variable trap?
+
+With an intercept in a linear model, drop one one-hot category as the reference level (`drop="first"`) or omit the intercept. This avoids perfect linear dependence among the indicators. Regularized models can tolerate redundant columns numerically, but a reference category still makes linear coefficients easier to interpret.
+
+```python
+location_ohe_reference = OneHotEncoder(
+    drop="first", handle_unknown="ignore", sparse_output=False
+)
+```
+
+### 44. Normalize numerical columns such as `total_sqft`, `bath`, and `price`.
+
+Min-max normalization maps values into a fixed interval, usually [0, 1]. Fit it on training features only. In supervised price prediction, `price` is the target and must not be included among the input features; scale it only if the chosen modeling method requires target transformation.
+
+```python
+from sklearn.preprocessing import MinMaxScaler
+
+numeric_features = ["total_sqft", "bath", "balcony", "bedroom_count"]
+minmax = MinMaxScaler()
+X_train_scaled = minmax.fit_transform(X_train[numeric_features])
+X_valid_scaled = minmax.transform(X_valid[numeric_features])
+```
+
+### 45. Scale numerical features using `StandardScaler`.
+
+Standardization subtracts the training mean and divides by the training standard deviation. It produces zero-centered, unit-variance features (where variance is nonzero). Fit on training data and reuse the fitted scaler for validation/test data.
+
+```python
+from sklearn.preprocessing import StandardScaler
+
+standard_scaler = StandardScaler()
+X_train_standard = standard_scaler.fit_transform(X_train[numeric_features])
+X_valid_standard = standard_scaler.transform(X_valid[numeric_features])
+```
+
+### 46. Compare Min-Max scaling vs Standard scaling for this dataset.
+
+Min-max scaling bounds training values to [0, 1], but a single extreme house can compress most observations into a narrow interval, and future values can fall outside that range. Standard scaling centers the data and handles varying units, but is also sensitive to outliers and does not bound values. Compare with robust scaling or log-transforming highly skewed positive features when appropriate. Tree models generally do not need feature scaling.
+
+### 47. Identify columns that should NOT be scaled and justify.
+
+Do not scale identifiers, raw category labels, one-hot indicator columns, or binary missingness flags: scaling makes categories harder to interpret and usually offers no benefit. Do not scale `price` when it is the prediction target as though it were an input feature; if target scaling is intentionally used, apply an invertible target transformer and report predictions in original units. Scale only numeric input features for models that benefit from it.
+
+### 48. How does feature scaling affect distance-based algorithms?
+
+Distance-based methods such as k-nearest neighbors and many clustering algorithms compare feature distances directly. A feature measured in large units (such as square feet) can dominate a smaller-range count (such as bathrooms) unless features are scaled. Scaling gives input dimensions more comparable influence, though the choice of scaler and treatment of outliers still affect the resulting neighborhoods.
