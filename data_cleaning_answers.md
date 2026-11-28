@@ -283,7 +283,7 @@ Divide total price by the bedroom count, after ensuring it is positive. To expre
 
 ```python
 data["price_per_bedroom"] = np.where(
-    data["bedroom_count"].gt(0),
+    data["bedroom_count"].gt(0).fillna(False),
     data["price"] * 100_000 / data["bedroom_count"],
     np.nan,
 )
