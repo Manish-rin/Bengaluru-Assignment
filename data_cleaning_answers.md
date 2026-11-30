@@ -1,6 +1,6 @@
 # Bengaluru House Data Cleaning — Answers and Explanations
 
-This document answers the 29 questions in `data_cleaning.ipynb`. Code snippets are written for the raw CSV and use pandas. The notebook has 13,320 rows and 9 columns before cleaning. Results below refer to `Bengaluru_House_Data.csv` as supplied.
+This document answers 51 data-cleaning questions based on `data_cleaning.ipynb`. Code snippets are written for the raw CSV and use pandas. The notebook has 13,320 rows and 9 columns before cleaning. Results below refer to `Bengaluru_House_Data.csv` as supplied.
 
 ## Section A — Dataset Understanding
 
